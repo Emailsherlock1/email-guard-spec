@@ -4,7 +4,7 @@ All notable changes to this spec. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org) as defined in SPEC.md section 10.
 
-## [1.5.0] - 2026-11-27
+## [1.5.0] - 2026-12-21
 
 Added (additive, no behavior change to existing vectors):
 
@@ -34,6 +34,14 @@ Added (additive, no behavior change to existing vectors):
 
 This is a minor bump: one new reserved name (`spam_trap`) and new optional
 behavior; no existing vector's expected output changes.
+
+## [1.4.1] - 2026-12-21
+
+Editorial, no behavior change:
+
+- Section 5: the OpenAPI document is referenced at
+  `https://api.hostsherlock.com/v1/openapi.json`, the API's current host. The
+  previous host keeps serving it until a date announced separately.
 
 ## [1.4.0] - 2026-11-26
 

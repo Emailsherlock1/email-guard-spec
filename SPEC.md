@@ -1,6 +1,6 @@
 # Email-Guard Specification
 
-Version: 1.4.0
+Version: 1.4.1
 Status: stable. Reference implementation:
 [email-guard-core-php](https://github.com/Emailsherlock1/email-guard-core-php)
 
@@ -172,7 +172,7 @@ The implementation sends `POST /v1/verify/single` with the normalized address
 and the configured key, and applies a total timeout of `timeout_ms`
 (default 800). The endpoint contract, all response fields, and authentication
 are specified by the published OpenAPI document at
-`https://api.emailsherlock.com/v1/openapi.json`; this spec does not duplicate it.
+`https://api.hostsherlock.com/v1/openapi.json`; this spec does not duplicate it.
 
 ### 5.1 Response mapping
 

@@ -1,6 +1,6 @@
 # Email-Guard Specification
 
-Version: 1.5.0
+Version: 1.6.0
 Status: stable. Reference implementation:
 [email-guard-core-php](https://github.com/Emailsherlock1/email-guard-core-php)
 
@@ -490,7 +490,8 @@ an `@`) sends `domain: null`.
   "source": "local",
   "integration": "symfony-bundle",
   "lib_version": "0.1.2",
-  "spec_version": "1.0.0"
+  "spec_version": "1.0.0",
+  "property_key": "egp_4f3c2a1b8d9e0f1a2b3c4d5e6f70819a"
 }
 ```
 
@@ -499,6 +500,15 @@ an `@`) sends `domain: null`.
 - `reasons`: the result's reason list, verbatim.
 - `source`: `local` if a local check decided it, `remote` if the API did.
 - `integration`, `lib_version`, `spec_version`: optional provenance strings.
+- `property_key`: optional, added in 1.6.0. The key of a guard property (one
+  site or form in the account's dashboard) this event belongs to. An
+  implementation that offers it takes the key from the integrator's config,
+  sends the same value on every event, and omits the field when none is
+  configured. The server attributes the event to the property when the key
+  names an active property of the reporting account, and to the account as a
+  whole otherwise, so a wrong key never rejects an event. It is a label, not a
+  credential: it does not enable reporting (section 11.3 stays gated on the
+  API key) and never changes a decision.
 
 ### 11.3 Reporting semantics
 

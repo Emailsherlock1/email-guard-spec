@@ -4,6 +4,18 @@ All notable changes to this spec. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org) as defined in SPEC.md section 10.
 
+## [1.6.0] - 2026-12-21
+
+Added (additive, no behavior change to existing vectors):
+
+- Section 11.2: optional event field **`property_key`**, which attributes a
+  decision to one guard property (a site or form) in the account's dashboard.
+  Omitted when not configured, in which case events aggregate on the account
+  as before. The ingest endpoint and the WordPress plugin already use the
+  field; the spec had not listed it.
+
+This is a minor bump: one new optional field, no vector changes.
+
 ## [1.5.0] - 2026-12-21
 
 Added (additive, no behavior change to existing vectors):

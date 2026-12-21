@@ -4,6 +4,14 @@ All notable changes to this spec. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org) as defined in SPEC.md section 10.
 
+## [1.4.1] - 2026-12-21
+
+Editorial, no behavior change:
+
+- Section 5: the OpenAPI document is referenced at
+  `https://api.hostsherlock.com/v1/openapi.json`, the API's current host. The
+  previous host keeps serving it until a date announced separately.
+
 ## [1.4.0] - 2026-11-26
 
 Added (clarification that pins existing behavior):

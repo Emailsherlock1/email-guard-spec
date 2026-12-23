@@ -1,6 +1,6 @@
 # Email-Guard Specification
 
-Version: 1.6.0
+Version: 1.7.0
 Status: stable. Reference implementation:
 [email-guard-core-php](https://github.com/Emailsherlock1/email-guard-core-php)
 
@@ -178,6 +178,11 @@ are specified by the published OpenAPI document at
 
 These response fields feed the decision model:
 
+- `degraded`, when boolean `true`, means the API deliberately did not check
+  the address (since 1.7.0). The check is then degraded and section 5.2
+  decides the result; none of the fields below is read. A missing field, or
+  one that is not boolean `true`, reads as false, and the response maps as
+  below.
 - `result` is the verdict, verbatim. The API enum (`valid`, `invalid`,
   `catch_all`, `disposable`, `role`, `unknown`) is identical to the verdict
   enum in section 6.1.
@@ -195,7 +200,11 @@ signal detail fields (`relay_provider`, `spam_trap_type`), and the `domain`
 object. The response also carries its own `decision` object. That is the API's
 recommendation to a generic caller, computed without any knowledge of this
 guard's configuration, and implementations MUST NOT read it: the guard's action
-comes from section 6.4 and nothing else. Implementations SHOULD expose the raw
+comes from section 6.4 and nothing else. There is one narrow exception, added
+in 1.7.0: on a response with `degraded: true`, an implementation reads
+`decision.reasons`, and only to fill the result's reasons (section 5.2). It
+never reads `decision.reasons` on any other response, never lets it influence
+the action, and never reads `decision.recommendation` at all. Implementations SHOULD expose the raw
 response to callers but MUST NOT let it influence the action beyond the signal
 rules in section 6.5.
 
@@ -205,13 +214,36 @@ other. It is not degradation.
 
 ### 5.2 Failure semantics
 
-Any of these makes the check **degraded**: connection failure, total timeout
-exceeded, or any non-2xx HTTP status. There is no retry at check time; one
-form submit gets at most one API call.
+A check is **degraded** in two ways:
 
-A degraded check yields verdict `unknown`, sets `degraded: true` on the
-result, and carries `api_unavailable` as its first reason. The action is then
-decided by `fail_open` alone (section 6.4).
+- **Transport failure:** connection failure, total timeout exceeded, or any
+  non-2xx HTTP status. There is no retry at check time; one form submit gets
+  at most one API call.
+- **Server-signalled degrade** (since 1.7.0): a 2xx response whose body
+  carries `degraded: true`. The API answered, but deliberately did not check
+  the address, for example because the account's monthly guard quota is used
+  up.
+
+Either way the check yields verdict `unknown`, sets `degraded: true` on the
+result, sets no signal, and its action is decided by `fail_open` alone
+(section 6.4). The two differ only in their reasons.
+
+**Server-signalled degrade.** The result's reasons are the strings of the
+body's `decision.reasons` list, verbatim and in their order; an entry that is
+not a string is skipped. When the list is empty, missing, or not a list, or
+the body has no `decision` object, the reasons are empty and the `degraded`
+flag alone carries the state. `api_unavailable` is not added: a used-up quota
+is a billing state, not an outage. No other field of the body feeds the
+result, not `result`, not `reason`, and not a signal source field (`relay`,
+`spam_trap`, or any signal a later version adds), so a stale `relay: true` in
+the body never acts. The reserved name for the quota case is `quota_exhausted`
+(section 6.2); a future server reason passes through the same way and needs no
+new implementation. An implementation does not pause the API after such a
+response: the next check calls it again, and the server answers from cache
+until the quota resets.
+
+**Transport failure.** The result carries `api_unavailable` as its first
+reason.
 
 When the implementation can attribute the failure, it appends one granular
 reason after `api_unavailable` so telemetry can tell "the API was slow" apart
@@ -228,8 +260,10 @@ from "the API errored" apart from "the API was unreachable":
 The granular reason is best-effort: a transport that cannot separate a timeout
 from a connection failure (a PSR-18 client that surfaces both as one exception,
 for example) MAY omit it and leave `api_unavailable` standing alone.
-`api_unavailable` is present on every degraded check, so a consumer that only
-counts outages never has to special-case the granular set. The HTTP status
+`api_unavailable` is present on every degraded check caused by a transport
+failure, so a consumer that only counts outages never has to special-case the
+granular set. A server-signalled degrade does not carry it (since 1.7.0); a
+consumer that counts every degraded check reads the `degraded` flag. The HTTP status
 code is deliberately not part of the reason name, which keeps the reason set
 bounded; an implementation MAY expose the code elsewhere (the raw response, a
 log line).
@@ -266,6 +300,13 @@ Reasons from local checks:
 | `api_http_4xx` | section 5.2 (local only) |
 | `api_http_5xx` | section 5.2 (local only) |
 | `api_bad_response` | section 5.2 (local only) |
+
+Reasons from a server-signalled degrade (section 5.2) arrive in the response's
+`decision.reasons` list and pass through verbatim. The reserved names:
+
+| Reason | Produced by |
+|--------|-------------|
+| `quota_exhausted` | the API, when the account's monthly guard quota is used up (since 1.7.0) |
 
 Reasons from the API arrive in the `reason` response field and pass through
 verbatim (`no_mx`, `mailbox_accepts`, `mailbox_not_found`, `role_address`,
@@ -328,8 +369,8 @@ are pinned by vectors:
   across implementations, so it has to be pinned somewhere.
 - Degradation bypasses `block_on` and `review_on` entirely. Listing
   `unknown` in `block_on` is a statement about *answered* unknowns
-  (greylisting, missing key); it MUST NOT turn an API outage into a wall of
-  rejected signups. Operators who want that behavior set
+  (greylisting, missing key); it MUST NOT turn an API outage, or a used-up
+  quota (section 5.2), into a wall of rejected signups. Operators who want that behavior set
   `fail_open: false`, which says exactly that.
 
 Fail-open is the default because the cost asymmetry is stark: a blocked
@@ -383,7 +424,7 @@ convention, e.g. `apiCalled` in JS; the conformance harness maps them):
 | `verdict` | string | section 6.1 |
 | `action` | string | `allow`, `deny`, or `review` |
 | `reasons` | list of strings | ordered, possibly empty |
-| `degraded` | bool | true only when a wanted API call failed |
+| `degraded` | bool | true only when a wanted API call failed, or the API answered that it deliberately did not check (section 5.2) |
 
 `degraded` is false when no key is configured: the absence of a key is a
 configuration, not an outage.

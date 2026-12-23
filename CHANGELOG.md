@@ -4,6 +4,41 @@ All notable changes to this spec. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org) as defined in SPEC.md section 10.
 
+## [1.7.0] - 2026-12-22
+
+Added (additive, no existing vector's expected output changes):
+
+- Section 5.2: the **server-signalled degrade**. A 2xx response whose body
+  carries `degraded: true` is a degraded check: verdict `unknown`, no signal,
+  action from `fail_open` alone, so `block_on` / `review_on` are bypassed as
+  with an outage. No other body field feeds the result (`result`, `reason`,
+  `relay`, `spam_trap` and later signals are ignored). The API sends it when
+  the account's monthly guard quota is used up.
+- Section 5.1: `degraded` is a mapped response field. The rule that an
+  implementation never reads the response's `decision` object gains one
+  narrow exception: on a `degraded: true` response, `decision.reasons` fills
+  the result's reasons, verbatim and in order. It never influences the action
+  and is never read on any other response; `decision.recommendation` stays
+  unread.
+- Section 6.2: **`quota_exhausted`**, the first reserved reason of a
+  server-signalled degrade. A later server reason passes through without a new
+  implementation.
+- Section 7: `degraded` also means "the API answered that it deliberately did
+  not check".
+- New conformance vectors `fo-013` … `fo-021` in `vectors/fail-open.json`.
+
+Changed (narrowed promise):
+
+- Section 5.2: `api_unavailable` is present on every degraded check *caused by
+  a transport failure* (was: on every degraded check, since 1.3.0). A
+  server-signalled degrade carries only the reasons the server sent, since a
+  used-up quota is a billing state, not an outage. A consumer that counts every
+  degraded check reads the `degraded` flag.
+
+This is a minor bump: one new reserved name and new optional behavior. The
+narrowed promise flips no vector, because no earlier vector had a 2xx body
+with `degraded: true`.
+
 ## [1.6.0] - 2026-12-21
 
 Added (additive, no behavior change to existing vectors):

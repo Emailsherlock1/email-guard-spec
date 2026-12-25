@@ -4,6 +4,37 @@ All notable changes to this spec. Format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning follows
 [SemVer](https://semver.org) as defined in SPEC.md section 10.
 
+## [1.8.0] - 2026-12-25
+
+Added (additive, no existing vector's expected output changes):
+
+- Sections 5.1 and 6.5: three signals. **`blocked_domain`** (response
+  `domain.blocked: true`): the domain is on the API's curated blocklist of
+  malicious or impersonation domains. **`free_email`** (response
+  `free_email: true`): a freemail provider; `null`, the API's "not classified
+  yet", reads as false. **`parked`** (response `parked: true`): a parked or
+  for-sale domain. They follow `relay` and `spam_trap` in the signal table, in
+  this order, so existing reason lists keep their order.
+- Section 5.1: a signal source field may be a member of a nested object
+  (`domain.blocked`). A missing, `null` or non-object parent reads as false.
+  The other members of `domain` stay informational.
+- Section 6.5: an integration that guards several forms should offer
+  `free_email` per form, and must not list it by default.
+- New vector files `blocked-domain.json`, `free-email.json`, `parked.json`; the
+  schema's `decision_token` accepts the three names.
+
+Changed:
+
+- Section 6.3: the default `block_on` is
+  `["invalid", "disposable", "blocked_domain"]` (was
+  `["invalid", "disposable"]`). For a blocklisted domain the API answers
+  `result: "unknown"` with no reason, which the old default let through. A
+  configured `block_on` replaces the default, so a config that sets one adds
+  `blocked_domain` itself.
+
+This is a minor bump: new reserved names and new vectors. The new default flips
+no vector, because no earlier vector had a body with `domain.blocked: true`.
+
 ## [1.7.0] - 2026-12-22
 
 Added (additive, no existing vector's expected output changes):

@@ -1,6 +1,6 @@
 # Email-Guard Specification
 
-Version: 1.7.0
+Version: 1.8.0
 Status: stable. Reference implementation:
 [email-guard-core-php](https://github.com/Emailsherlock1/email-guard-core-php)
 
@@ -188,16 +188,23 @@ These response fields feed the decision model:
   enum in section 6.1.
 - `reason`, when non-null, is appended to the result's reason list.
 - Every **signal source field** named in the table in section 6.5 (`relay`
-  since 1.2.0, `spam_trap` since 1.5.0) sets its signal when the field is
-  boolean `true`. A signal overlays the verdict instead of replacing it: an
-  address can be both `valid` and `relay`, or both `catch_all` and `spam_trap`.
-  A signal influences the action only when the integrator opts in via
-  `block_on` / `review_on`; otherwise it is informational. A missing field, or
-  one that is not boolean `true`, reads as false.
+  since 1.2.0, `spam_trap` since 1.5.0, `domain.blocked`, `free_email` and
+  `parked` since 1.8.0) sets its signal when the field is boolean `true`. A
+  signal overlays the verdict instead of replacing it: an address can be both
+  `valid` and `relay`, or both `catch_all` and `spam_trap`. A signal influences
+  the action only when `block_on` / `review_on` lists it; otherwise it is
+  informational. A missing field, or one that is not boolean `true`, reads as
+  false. That covers `free_email: null`, which the API sends for a domain it
+  has not classified yet: not classified is not free mail.
+- A source field written with a dot is a member of a nested object:
+  `domain.blocked` is the `blocked` member of the `domain` object. A `domain`
+  that is missing, `null`, or not an object reads as false, like any other
+  missing field.
 
 Everything else in the response is informational: `score`, `deliverable`, the
-signal detail fields (`relay_provider`, `spam_trap_type`), and the `domain`
-object. The response also carries its own `decision` object. That is the API's
+signal detail fields (`relay_provider`, `spam_trap_type`,
+`domain.blocked_label`), and every other member of the `domain` object. The
+response also carries its own `decision` object. That is the API's
 recommendation to a generic caller, computed without any knowledge of this
 guard's configuration, and implementations MUST NOT read it: the guard's action
 comes from section 6.4 and nothing else. There is one narrow exception, added
@@ -234,8 +241,8 @@ not a string is skipped. When the list is empty, missing, or not a list, or
 the body has no `decision` object, the reasons are empty and the `degraded`
 flag alone carries the state. `api_unavailable` is not added: a used-up quota
 is a billing state, not an outage. No other field of the body feeds the
-result, not `result`, not `reason`, and not a signal source field (`relay`,
-`spam_trap`, or any signal a later version adds), so a stale `relay: true` in
+result, not `result`, not `reason`, and not a signal source field (any row of
+the section 6.5 table, including those a later version adds), so a stale `relay: true` in
 the body never acts. The reserved name for the quota case is `quota_exhausted`
 (section 6.2); a future server reason passes through the same way and needs no
 new implementation. An implementation does not pause the API after such a
@@ -316,14 +323,15 @@ Implementations MUST pass unrecognized reason strings through rather than
 reject them.
 
 When a signal is active (section 6.5), its name is appended to the reason
-list. The signal names are `relay` and `spam_trap`.
+list. The signal names are `relay`, `spam_trap`, `blocked_domain`,
+`free_email` and `parked`.
 
 ### 6.3 Configuration
 
 | Key | Type | Default | Meaning |
 |-----|------|---------|---------|
 | `api_key` | string or null | null | null disables the remote check |
-| `block_on` | list of verdicts and signals | `["invalid", "disposable"]` | verdicts (and signals, section 6.5) that deny |
+| `block_on` | list of verdicts and signals | `["invalid", "disposable", "blocked_domain"]` | verdicts (and signals, section 6.5) that deny |
 | `review_on` | list of verdicts and signals | `[]` | verdicts (and signals, section 6.5) that flag for review |
 | `fail_open` | bool | `true` | what a degraded check does |
 | `timeout_ms` | int | `800` | total budget for the remote check |
@@ -332,6 +340,15 @@ Policy belongs to the integrating developer. The defaults block what is
 provably junk and let everything debatable (role addresses, catch-all
 domains, unknowns) through. `review` is for flows that have a second gate:
 hold the signup, require email confirmation, queue for a human.
+
+`blocked_domain` is in the default `block_on` since 1.8.0 (it was
+`["invalid", "disposable"]` before). It is the one signal the defaults list,
+because its source is a curated list of malicious and impersonation domains, not
+a heuristic. The API does not probe a mailbox on such a domain and typically
+answers `result: "unknown"` with no reason, so without the signal the default
+policy would let a confirmed phishing domain through as an ordinary unknown. A configured `block_on`
+replaces the default list as a whole; an integrator who sets one and wants
+blocklisted domains denied names `blocked_domain` in it.
 
 `block_on` / `review_on` accept verdicts (section 6.1) and signals
 (section 6.5). An unknown token is inert: it matches nothing and is not an
@@ -360,8 +377,9 @@ signal is false unless the remote check set it. Four rules fall out of this and
 are pinned by vectors:
 
 - `deny` beats `review`: a verdict or signal listed in both lists denies.
-- A signal only acts when listed: every signal defaults to inert, so an address
-  carrying one passes unless the integrator opts in.
+- A signal only acts when listed. The default `block_on` lists `blocked_domain`
+  (section 6.3); every other signal is inert until the integrator opts in, so an
+  address carrying one passes on its verdict.
 - Signals do not compete. Two active signals produce one action (the strongest
   of the two), and each appends its own reason, in the order of the section 6.5
   table rather than the order of `block_on` / `review_on`. That order is a
@@ -390,11 +408,14 @@ their reasons (section 6.4):
 |--------|--------|-------|---------|
 | `relay` | response `relay: true` | 1.2.0 | the address sits on a relay / forwarding / alias-masking service (SimpleLogin, Apple Hide My Email, Cloudflare Email Routing, …). It is deliverable and reaches a real person, just masked. `relay_provider` names the service and is informational. |
 | `spam_trap` | response `spam_trap: true` | 1.5.0 | the mail host is a known or suspected spam trap. The address may well accept mail, which is the point: sending to a trap is what damages a sender reputation. `spam_trap_type` says how it was identified (`known_trap_domain` from a curated registry, `reputation_heuristic` from a scoring heuristic) and is informational. |
+| `blocked_domain` | response `domain.blocked: true` | 1.8.0 | the domain is on the API's curated blocklist of malicious or impersonation domains. Listed in the default `block_on`. `domain.blocked_label` is a short public label for the reason (`confirmed phishing`), when one was recorded, and is informational. |
+| `free_email` | response `free_email: true` | 1.8.0 | the domain is a freemail provider (gmail.com, web.de, …). `null` means the domain is not classified yet and reads as false. No detail field. |
+| `parked` | response `parked: true` | 1.8.0 | the domain is parked or for sale, which rarely runs a real mailbox. No detail field. |
 
 Rules:
 
-- A signal influences the action only when the integrator lists it (section
-  6.4). By default every signal does nothing.
+- A signal influences the action only when `block_on` or `review_on` lists it
+  (section 6.4). The default policy lists `blocked_domain` and no other signal.
 - A signal is **active** when it is true and listed in `block_on` or
   `review_on`. When a signal is active, its name is appended to the result's
   reasons (so telemetry, section 11, and the dashboard can attribute the
@@ -413,6 +434,12 @@ its two sources differ in confidence: `known_trap_domain` is curated, while
 `reputation_heuristic` is inferred and can be wrong about a real mailbox.
 `review_on` is therefore the safer home for it, and `block_on` a deliberate
 choice to reject a small number of real addresses to keep every trap out.
+
+`free_email` says nothing bad about an address: most private people use one.
+It belongs in a policy only for a form that expects business addresses, such as
+a B2B lead form, and not for a newsletter or a shop. An integration that guards
+several forms with one configuration SHOULD let the integrator set `free_email`
+per form, and MUST NOT list it by default.
 
 ## 7. Result object
 
